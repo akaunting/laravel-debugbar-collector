@@ -29,6 +29,7 @@ Please review [our security policy](https://github.com/akaunting/laravel-debugba
 ## Credits
 
 -   [Denis Duliçi](https://github.com/denisdulici)
+-   [Cüneyt Şentürk](https://github.com/cuneytsenturk)
 -   [Sevan Nerse](https://github.com/sevannerse)
 -   [All Contributors](../../contributors)
 

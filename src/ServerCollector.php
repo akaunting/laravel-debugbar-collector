@@ -7,6 +7,7 @@ use App\Utilities\Installer;
 use DebugBar\DataCollector\DataCollector;
 use DebugBar\DataCollector\DataCollectorInterface;
 use DebugBar\DataCollector\Renderable;
+use Throwable;
 
 class ServerCollector extends DataCollector implements DataCollectorInterface, Renderable
 {
@@ -17,21 +18,31 @@ class ServerCollector extends DataCollector implements DataCollectorInterface, R
      */
     public function collect()
     {
-        $versions = Info::versions();
-        $php_extensions = Info::phpExtensions();
-        $requirements = Installer::checkServerRequirements();
-
-        return [
-            'PHP' => ! empty($info['php']) ? $info['php'] : '0.0.0',
-            'MySQL' => ! empty($info['mysql']) ? $info['mysql'] : '0.0.0',
+        $data = [
+            'PHP' => phpversion(),
+            'MySQL' => '0.0.0',
             'Memory Limit' => ini_get('memory_limit'),
             'Execution Time' => ini_get('max_execution_time'),
             'PHP OS' => PHP_OS,
             'PHP SAPI' => PHP_SAPI,
             'PHP Timezone' => ini_get('date.timezone'),
-            'Requirements' => DataCollector::getDefaultVarDumper()->renderVar($requirements),
-            'PHP Extensions' => DataCollector::getDefaultVarDumper()->renderVar($php_extensions),
         ];
+
+        try {
+            $versions = Info::versions();
+
+            $data['PHP'] = ! empty($versions['php']) ? $versions['php'] : $data['PHP'];
+            $data['MySQL'] = ! empty($versions['mysql']) ? $versions['mysql'] : $data['MySQL'];
+
+            $dumper = DataCollector::getDefaultVarDumper();
+
+            $data['Requirements'] = $dumper->renderVar(Installer::checkServerRequirements());
+            $data['PHP Extensions'] = $dumper->renderVar(Info::phpExtensions());
+        } catch (Throwable $e) {
+            $data['Error'] = $e->getMessage();
+        }
+
+        return $data;
     }
 
     /**

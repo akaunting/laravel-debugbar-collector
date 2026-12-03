@@ -13,6 +13,7 @@ use DebugBar\DataCollector\DataCollector;
 use DebugBar\DataCollector\DataCollectorInterface;
 use DebugBar\DataCollector\Renderable;
 use Illuminate\Support\Facades\Cache;
+use Throwable;
 
 class AkauntingCollector extends DataCollector implements DataCollectorInterface, Renderable
 {
@@ -25,17 +26,50 @@ class AkauntingCollector extends DataCollector implements DataCollectorInterface
      */
     public function collect()
     {
-        $modules = $default_account = $default_currency = [];
+        try {
+            return array_merge($this->collectGeneral(), $this->collectCompany());
+        } catch (Throwable $e) {
+            return [
+                'Error' => $e->getMessage(),
+            ];
+        }
+    }
+
+    /**
+     * Collects installation-wide information
+     *
+     * @return array
+     */
+    protected function collectGeneral()
+    {
+        $info = Info::all();
+
+        return [
+            'Akaunting Version' => ! empty($info['akaunting']) ? $info['akaunting'] : '0.0.0',
+            'Total Companies' => ! empty($info['companies']) ? $info['companies'] : '0',
+            'Total Users' => ! empty($info['users']) ? $info['users'] : '0',
+        ];
+    }
+
+    /**
+     * Collects information about the current company
+     *
+     * @return array
+     */
+    protected function collectCompany()
+    {
+        $company_id = company_id();
+
+        if (empty($company_id)) {
+            return [
+                'Company ID' => 'N/A',
+            ];
+        }
+
+        $default_account = $default_currency = [];
         $default_income_category = $default_expense_category = [];
 
-        $info = Info::all();
-        $akaunting_version = ! empty($info['akaunting']) ? $info['akaunting'] : '0.0.0';
-        $total_companies = ! empty($info['companies']) ? $info['companies'] : '0';
-        $total_users = ! empty($info['users']) ? $info['users'] : '0';
-        $company_id = company_id();
-        $company_date_format = company_date_format() . ' (' . company_date(Date::createFromTimestamp(0)) . ')';
-
-        if ($account_id = setting('default.account', null)) {
+        if ($account_id = setting('default.account')) {
             $default_account = Account::find($account_id)?->getAttributes();
         }
 
@@ -43,44 +77,51 @@ class AkauntingCollector extends DataCollector implements DataCollectorInterface
             $default_currency = Currency::code($currency_code)->first()?->getAttributes();
         }
 
-        if ($income_category_id = setting('default.income_category', null)) {
+        if ($income_category_id = setting('default.income_category')) {
             $default_income_category = Category::find($income_category_id)?->getAttributes();
         }
 
-        if ($expense_category_id = setting('default.expense_category', null)) {
+        if ($expense_category_id = setting('default.expense_category')) {
             $default_expense_category = Category::find($expense_category_id)?->getAttributes();
         }
 
-        $default_locale = setting('default.locale');
-        $default_payment_method = setting('default.payment_method');
+        $dumper = DataCollector::getDefaultVarDumper();
 
-        Module::all(['alias', 'enabled'])->each(function ($module) use (&$modules) {
-            $versions = Cache::get('versions');
+        return [
+            'Company ID' => $company_id,
+            'Company Date Format' => company_date_format() . ' (' . company_date(Date::createFromTimestamp(0)) . ')',
+            'Default Account' => $dumper->renderVar($default_account),
+            'Default Currency' => $dumper->renderVar($default_currency),
+            'Default Income Category' => $dumper->renderVar($default_income_category),
+            'Default Expense Category' => $dumper->renderVar($default_expense_category),
+            'Default Language' => setting('default.locale'),
+            'Default Payment Method' => setting('default.payment_method'),
+            'Modules' => $dumper->renderVar($this->collectModules()),
+        ];
+    }
 
+    /**
+     * Collects installed modules and their versions
+     *
+     * @return array
+     */
+    protected function collectModules()
+    {
+        $modules = [];
+        $versions = Cache::get('versions', []);
+
+        foreach (Module::all(['alias', 'enabled']) as $module) {
             $exists = $this->moduleExists($module->alias);
 
             $modules[$module->alias] = [
                 'Installed Version' => $exists ? module($module->alias)->get('version') : 'N/A',
-                'Latest Version' => isset($versions[$module->alias]) ? $versions[$module->alias] : 'N/A',
+                'Latest Version' => $versions[$module->alias] ?? 'N/A',
                 'Enabled' => $module->enabled,
                 'Exists' => $exists,
             ];
-        });
+        }
 
-        return [
-            'Akaunting Version' => $akaunting_version,
-            'Total Companies' => $total_companies,
-            'Total Users' => $total_users,
-            'Company ID' => $company_id,
-            'Company Date Format' => $company_date_format,
-            'Default Account' => DataCollector::getDefaultVarDumper()->renderVar($default_account),
-            'Default Currency' => DataCollector::getDefaultVarDumper()->renderVar($default_currency),
-            'Default Income Category' => DataCollector::getDefaultVarDumper()->renderVar($default_income_category),
-            'Default Expense Category' => DataCollector::getDefaultVarDumper()->renderVar($default_expense_category),
-            'Default Language' => $default_locale,
-            'Default Payment Method' => $default_payment_method,
-            'Modules' => DataCollector::getDefaultVarDumper()->renderVar($modules),
-        ];
+        return $modules;
     }
 
     /**
