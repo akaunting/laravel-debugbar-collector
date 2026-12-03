@@ -14,16 +14,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Akaunting core: PHP 8.2 + Laravel 10. Every Laravel 10 release has
-          # security advisories, so Composer would refuse to install it; the
-          # blocking is turned off for this test-only job.
+          # Akaunting core: PHP 8.2 + Laravel 10. Every Laravel 10 and 11 release
+          # has security advisories, so Composer would refuse to install them;
+          # the blocking is turned off for these test-only jobs.
           - php: '8.2'
             laravel: '10'
             testbench: '^8.0'
             composer-flags: '--no-blocking'
           - php: '8.3'
             laravel: '11'
-            testbench: '^10.0'
+            testbench: '^9.0'
+            composer-flags: '--no-blocking'
           - php: '8.3'
             laravel: '12'
             testbench: '^10.0'
