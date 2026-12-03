@@ -8,6 +8,8 @@ use App\Models\Banking\Account;
 use App\Models\Module\Module;
 use App\Models\Setting\Category;
 use App\Models\Setting\Currency;
+use Illuminate\Foundation\Auth\User;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use ReflectionMethod;
 use RuntimeException;
@@ -36,6 +38,67 @@ class AkauntingCollectorTest extends TestCase
         $this->assertSame('0.0.0', $data['Akaunting Version']);
         $this->assertSame('0', $data['Total Companies']);
         $this->assertSame('0', $data['Total Users']);
+    }
+
+    public function test_it_collects_schedule_info()
+    {
+        config(['app.schedule_time' => '09:00']);
+
+        $data = (new AkauntingCollector())->collect();
+
+        $this->assertSame('09:00', $data['Schedule Time']);
+        $this->assertSame('Never', $data['Cron Last Run']);
+
+        Cache::forever(AkauntingCollector::CRON_LAST_RUN_KEY, '2026-12-03 09:00:00');
+
+        $data = (new AkauntingCollector())->collect();
+
+        $this->assertSame('2026-12-03 09:00:00', $data['Cron Last Run']);
+    }
+
+    public function test_it_skips_user_data_for_guests()
+    {
+        $data = (new AkauntingCollector())->collect();
+
+        $this->assertSame('N/A', $data['User ID']);
+        $this->assertArrayNotHasKey('User Roles', $data);
+    }
+
+    public function test_it_collects_the_logged_in_user()
+    {
+        $user = (new User())->forceFill([
+            'id' => 5,
+            'locale' => 'tr-TR',
+            'landing_page' => 'dashboard',
+        ]);
+        $user->setRelation('roles', new Collection([
+            (object) ['name' => 'admin'],
+            (object) ['name' => 'accountant'],
+        ]));
+
+        $this->actingAs($user);
+
+        $data = (new AkauntingCollector())->collect();
+
+        $this->assertSame(5, $data['User ID']);
+        $this->assertSame('admin, accountant', $data['User Roles']);
+        $this->assertSame('tr-TR', $data['User Language']);
+        $this->assertSame('dashboard', $data['User Landing Page']);
+    }
+
+    public function test_it_collects_reminder_settings()
+    {
+        FakeAkaunting::$companyId = 1;
+        FakeAkaunting::$settings = [
+            'schedule.send_invoice_reminder' => '1',
+            'schedule.invoice_days' => '1,3,5',
+            'schedule.send_bill_reminder' => '0',
+        ];
+
+        $data = (new AkauntingCollector())->collect();
+
+        $this->assertSame('Enabled (days: 1,3,5)', $data['Invoice Reminders']);
+        $this->assertSame('Disabled', $data['Bill Reminders']);
     }
 
     public function test_it_skips_company_data_without_a_company()
@@ -145,7 +208,6 @@ class AkauntingCollectorTest extends TestCase
     protected function collectModules()
     {
         $method = new ReflectionMethod(AkauntingCollector::class, 'collectModules');
-        $method->setAccessible(true);
 
         return $method->invoke(new AkauntingCollector());
     }

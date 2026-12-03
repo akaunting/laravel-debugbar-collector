@@ -14,6 +14,17 @@ You can install the package via composer:
 composer require akaunting/laravel-debugbar-collector
 ```
 
+## What it shows
+
+The package adds two tabs to [Laravel Debugbar](https://github.com/barryvdh/laravel-debugbar):
+
+-   **Akaunting:** Akaunting version, company and user counts, schedule time and the last cron run, the logged in user (ID, roles, language, landing page), the current company's defaults (account, currency, categories, language, payment method), invoice and bill reminders, and installed modules with their latest versions.
+-   **Server:** PHP, MySQL and Laravel versions, environment, debug mode, PHP limits and timezone, configured drivers (database, cache, queue, session, mail, filesystem), writable paths, server requirements and PHP extensions.
+
+Nothing is sent anywhere: the data is only shown in the Debugbar of your own installation.
+
+> The last cron run is recorded each time `php artisan schedule:run` starts, so it shows `Never` until the scheduler runs once after the package is installed.
+
 ## Changelog
 
 Please see [Releases](../../releases) for more information what has changed recently.

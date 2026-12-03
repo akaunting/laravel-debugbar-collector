@@ -20,6 +20,11 @@ class AkauntingCollector extends DataCollector implements DataCollectorInterface
     use Modules;
 
     /**
+     * Cache key holding the last time the scheduler (cron) ran
+     */
+    public const CRON_LAST_RUN_KEY = 'akaunting-debugbar-collector.cron_last_run';
+
+    /**
      * Called by the DebugBar when data needs to be collected
      *
      * @return array Collected data
@@ -27,7 +32,7 @@ class AkauntingCollector extends DataCollector implements DataCollectorInterface
     public function collect()
     {
         try {
-            return array_merge($this->collectGeneral(), $this->collectCompany());
+            return array_merge($this->collectGeneral(), $this->collectUser(), $this->collectCompany());
         } catch (Throwable $e) {
             return [
                 'Error' => $e->getMessage(),
@@ -48,6 +53,31 @@ class AkauntingCollector extends DataCollector implements DataCollectorInterface
             'Akaunting Version' => ! empty($info['akaunting']) ? $info['akaunting'] : '0.0.0',
             'Total Companies' => ! empty($info['companies']) ? $info['companies'] : '0',
             'Total Users' => ! empty($info['users']) ? $info['users'] : '0',
+            'Schedule Time' => config('app.schedule_time'),
+            'Cron Last Run' => Cache::get(static::CRON_LAST_RUN_KEY, 'Never'),
+        ];
+    }
+
+    /**
+     * Collects information about the logged in user
+     *
+     * @return array
+     */
+    protected function collectUser()
+    {
+        $user = auth()->user();
+
+        if (empty($user)) {
+            return [
+                'User ID' => 'N/A',
+            ];
+        }
+
+        return [
+            'User ID' => $user->id,
+            'User Roles' => $user->roles->pluck('name')->implode(', '),
+            'User Language' => $user->locale,
+            'User Landing Page' => $user->landing_page,
         ];
     }
 
@@ -96,8 +126,25 @@ class AkauntingCollector extends DataCollector implements DataCollectorInterface
             'Default Expense Category' => $dumper->renderVar($default_expense_category),
             'Default Language' => setting('default.locale'),
             'Default Payment Method' => setting('default.payment_method'),
+            'Invoice Reminders' => $this->getReminder('invoice'),
+            'Bill Reminders' => $this->getReminder('bill'),
             'Modules' => $dumper->renderVar($this->collectModules()),
         ];
+    }
+
+    /**
+     * Returns the reminder setting of the given document type
+     *
+     * @param  string $type invoice or bill
+     * @return string
+     */
+    protected function getReminder($type)
+    {
+        if (! setting('schedule.send_' . $type . '_reminder')) {
+            return 'Disabled';
+        }
+
+        return 'Enabled (days: ' . setting('schedule.' . $type . '_days') . ')';
     }
 
     /**

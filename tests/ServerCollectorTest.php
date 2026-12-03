@@ -44,6 +44,19 @@ class ServerCollectorTest extends TestCase
         $this->assertArrayNotHasKey('Error', $data);
     }
 
+    public function test_it_collects_laravel_environment()
+    {
+        $data = (new ServerCollector())->collect();
+
+        $this->assertSame($this->app->version(), $data['Laravel']);
+        $this->assertSame('testing', $data['Environment']);
+        $this->assertContains($data['Debug Mode'], ['On', 'Off']);
+        $this->assertStringContainsString('Cache', $data['Drivers']);
+        $this->assertStringContainsString('array', $data['Drivers']);
+        $this->assertStringContainsString('storage/logs', $data['Writable Paths']);
+        $this->assertStringContainsString('bootstrap/cache', $data['Writable Paths']);
+    }
+
     public function test_it_keeps_basic_details_when_akaunting_fails()
     {
         FakeAkaunting::$exception = new RuntimeException('Database is not ready');

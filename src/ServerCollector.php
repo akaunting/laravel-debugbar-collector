@@ -18,14 +18,21 @@ class ServerCollector extends DataCollector implements DataCollectorInterface, R
      */
     public function collect()
     {
+        $dumper = DataCollector::getDefaultVarDumper();
+
         $data = [
             'PHP' => phpversion(),
             'MySQL' => '0.0.0',
+            'Laravel' => app()->version(),
+            'Environment' => app()->environment(),
+            'Debug Mode' => config('app.debug') ? 'On' : 'Off',
             'Memory Limit' => ini_get('memory_limit'),
             'Execution Time' => ini_get('max_execution_time'),
             'PHP OS' => PHP_OS,
             'PHP SAPI' => PHP_SAPI,
             'PHP Timezone' => ini_get('date.timezone'),
+            'Drivers' => $dumper->renderVar($this->getDrivers()),
+            'Writable Paths' => $dumper->renderVar($this->getWritablePaths()),
         ];
 
         try {
@@ -34,8 +41,6 @@ class ServerCollector extends DataCollector implements DataCollectorInterface, R
             $data['PHP'] = ! empty($versions['php']) ? $versions['php'] : $data['PHP'];
             $data['MySQL'] = ! empty($versions['mysql']) ? $versions['mysql'] : $data['MySQL'];
 
-            $dumper = DataCollector::getDefaultVarDumper();
-
             $data['Requirements'] = $dumper->renderVar(Installer::checkServerRequirements());
             $data['PHP Extensions'] = $dumper->renderVar(Info::phpExtensions());
         } catch (Throwable $e) {
@@ -43,6 +48,39 @@ class ServerCollector extends DataCollector implements DataCollectorInterface, R
         }
 
         return $data;
+    }
+
+    /**
+     * Returns the drivers the application is configured to use
+     *
+     * @return array
+     */
+    protected function getDrivers()
+    {
+        return [
+            'Database' => config('database.default'),
+            'Cache' => config('cache.default'),
+            'Queue' => config('queue.default'),
+            'Session' => config('session.driver'),
+            'Mail' => config('mail.default'),
+            'Filesystem' => config('filesystems.default'),
+        ];
+    }
+
+    /**
+     * Returns whether the paths Akaunting writes to are writable
+     *
+     * @return array
+     */
+    protected function getWritablePaths()
+    {
+        $paths = [];
+
+        foreach (['storage/app', 'storage/framework', 'storage/logs', 'bootstrap/cache'] as $path) {
+            $paths[$path] = is_writable(base_path($path));
+        }
+
+        return $paths;
     }
 
     /**
@@ -60,7 +98,7 @@ class ServerCollector extends DataCollector implements DataCollectorInterface, R
         return [
             "server" => [
                 "title" => "Server",
-                "icon" => "archive",
+                "icon" => "server",
                 "widget" => "PhpDebugBar.Widgets.HtmlVariableListWidget",
                 "map" => "server",
                 "default" => "{}",
