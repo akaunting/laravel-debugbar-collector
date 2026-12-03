@@ -1,0 +1,50 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  tests:
+    name: PHP ${{ matrix.php }} - Laravel ${{ matrix.laravel }}
+
+    runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Akaunting core: PHP 8.2 + Laravel 10. Every Laravel 10 release has
+          # security advisories, so Composer would refuse to install it; the
+          # blocking is turned off for this test-only job.
+          - php: '8.2'
+            laravel: '10'
+            testbench: '^8.0'
+            composer-flags: '--no-blocking'
+          - php: '8.2'
+            laravel: '11'
+            testbench: '^9.0'
+          - php: '8.3'
+            laravel: '12'
+            testbench: '^10.0'
+          - php: '8.4'
+            laravel: '12'
+            testbench: '^10.0'
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          coverage: none
+
+      - name: Install dependencies
+        run: |
+          composer require "orchestra/testbench:${{ matrix.testbench }}" --dev --no-update --no-interaction
+          composer update --prefer-dist --no-interaction --no-progress ${{ matrix.composer-flags }}
+
+      - name: Run tests
+        run: vendor/bin/phpunit
