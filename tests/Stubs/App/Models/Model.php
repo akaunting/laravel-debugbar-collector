@@ -29,6 +29,10 @@ abstract class Model
 
     public static function records()
     {
+        if (FakeAkaunting::$modelException) {
+            throw FakeAkaunting::$modelException;
+        }
+
         return Collection::make(FakeAkaunting::$records[static::class] ?? [])
             ->map(fn ($attributes) => new static($attributes));
     }
@@ -41,5 +45,15 @@ abstract class Model
     public static function all($columns = ['*'])
     {
         return static::records();
+    }
+
+    public static function count()
+    {
+        return static::records()->count();
+    }
+
+    public static function query()
+    {
+        return new Query(static::records());
     }
 }

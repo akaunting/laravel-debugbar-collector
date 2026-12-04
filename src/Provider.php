@@ -4,11 +4,13 @@ namespace Akaunting\DebugbarCollector;
 
 use Akaunting\DebugbarCollector\AkauntingCollector;
 use Akaunting\DebugbarCollector\ServerCollector;
-use Barryvdh\Debugbar\LaravelDebugbar;
+use Barryvdh\Debugbar\LaravelDebugbar as LegacyDebugbar;
+use Fruitcake\LaravelDebugbar\LaravelDebugbar;
 use Illuminate\Console\Events\CommandStarting;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\ServiceProvider as BaseServiceProvider;
+use Throwable;
 
 class Provider extends BaseServiceProvider
 {
@@ -17,7 +19,10 @@ class Provider extends BaseServiceProvider
      */
     public function register()
     {
-        $this->app->extend(LaravelDebugbar::class, function ($debugbar) {
+        // Laravel Debugbar 4 moved from the Barryvdh to the Fruitcake namespace
+        $debugbar_class = class_exists(LaravelDebugbar::class) ? LaravelDebugbar::class : LegacyDebugbar::class;
+
+        $this->app->extend($debugbar_class, function ($debugbar) {
             $debugbar->addCollector(new AkauntingCollector());
             $debugbar->addCollector(new ServerCollector());
 
@@ -36,7 +41,12 @@ class Provider extends BaseServiceProvider
                 return;
             }
 
-            Cache::forever(AkauntingCollector::CRON_LAST_RUN_KEY, now()->toDateTimeString());
+            // A cache failure must never stop the scheduled tasks from running
+            try {
+                Cache::forever(AkauntingCollector::CRON_LAST_RUN_KEY, now()->toDateTimeString());
+            } catch (Throwable $e) {
+                //
+            }
         });
     }
 }

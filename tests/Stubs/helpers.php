@@ -41,3 +41,10 @@ if (! function_exists('module')) {
         return new Fluent(['version' => FakeAkaunting::$moduleFiles[$alias] ?? null]);
     }
 }
+
+if (! function_exists('user_model_class')) {
+    function user_model_class()
+    {
+        return \App\Models\Auth\User::class;
+    }
+}

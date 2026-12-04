@@ -2,7 +2,9 @@
 
 namespace Akaunting\DebugbarCollector;
 
+use Akaunting\DebugbarCollector\Traits\Debugbar;
 use App\Models\Banking\Account;
+use App\Models\Common\Company;
 use App\Models\Module\Module;
 use App\Models\Setting\Category;
 use App\Models\Setting\Currency;
@@ -12,12 +14,13 @@ use App\Utilities\Info;
 use DebugBar\DataCollector\DataCollector;
 use DebugBar\DataCollector\DataCollectorInterface;
 use DebugBar\DataCollector\Renderable;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Cache;
 use Throwable;
 
 class AkauntingCollector extends DataCollector implements DataCollectorInterface, Renderable
 {
-    use Modules;
+    use Debugbar, Modules;
 
     /**
      * Cache key holding the last time the scheduler (cron) ran
@@ -29,13 +32,31 @@ class AkauntingCollector extends DataCollector implements DataCollectorInterface
      *
      * @return array Collected data
      */
-    public function collect()
+    public function collect(): array
+    {
+        // Each section is collected separately, so one failing section does not hide the others
+        return array_merge(
+            $this->collectSafely('General', fn () => $this->collectGeneral()),
+            $this->collectSafely('User', fn () => $this->collectUser()),
+            $this->collectSafely('Company', fn () => $this->collectCompany()),
+            $this->collectSafely('Modules', fn () => $this->collectModuleSection()),
+        );
+    }
+
+    /**
+     * Runs the callback and returns its data, or the error message when it fails
+     *
+     * @param  string   $section
+     * @param  callable $callback
+     * @return array
+     */
+    protected function collectSafely($section, callable $callback)
     {
         try {
-            return array_merge($this->collectGeneral(), $this->collectUser(), $this->collectCompany());
+            return $callback();
         } catch (Throwable $e) {
             return [
-                'Error' => $e->getMessage(),
+                $section . ' Error' => $e->getMessage(),
             ];
         }
     }
@@ -47,12 +68,13 @@ class AkauntingCollector extends DataCollector implements DataCollectorInterface
      */
     protected function collectGeneral()
     {
-        $info = Info::all();
+        // Info::all() is not used, as it also counts the invoices and customers of all companies on each request
+        $versions = Info::versions();
 
         return [
-            'Akaunting Version' => ! empty($info['akaunting']) ? $info['akaunting'] : '0.0.0',
-            'Total Companies' => ! empty($info['companies']) ? $info['companies'] : '0',
-            'Total Users' => ! empty($info['users']) ? $info['users'] : '0',
+            'Akaunting Version' => ! empty($versions['akaunting']) ? $versions['akaunting'] : '0.0.0',
+            'Total Companies' => Company::count(),
+            'Total Users' => user_model_class()::query()->isNotCustomer()->count(),
             'Schedule Time' => config('app.schedule_time'),
             'Cron Last Run' => Cache::get(static::CRON_LAST_RUN_KEY, 'Never'),
         ];
@@ -100,7 +122,8 @@ class AkauntingCollector extends DataCollector implements DataCollectorInterface
         $default_income_category = $default_expense_category = [];
 
         if ($account_id = setting('default.account')) {
-            $default_account = Account::find($account_id)?->getAttributes();
+            // Only the basic fields, the bank details (number, name, phone, address) are kept out of Debugbar
+            $default_account = Arr::only(Account::find($account_id)?->getAttributes() ?? [], ['id', 'name', 'currency_code', 'enabled']);
         }
 
         if ($currency_code = setting('default.currency')) {
@@ -115,20 +138,33 @@ class AkauntingCollector extends DataCollector implements DataCollectorInterface
             $default_expense_category = Category::find($expense_category_id)?->getAttributes();
         }
 
-        $dumper = DataCollector::getDefaultVarDumper();
-
         return [
             'Company ID' => $company_id,
             'Company Date Format' => company_date_format() . ' (' . company_date(Date::createFromTimestamp(0)) . ')',
-            'Default Account' => $dumper->renderVar($default_account),
-            'Default Currency' => $dumper->renderVar($default_currency),
-            'Default Income Category' => $dumper->renderVar($default_income_category),
-            'Default Expense Category' => $dumper->renderVar($default_expense_category),
+            'Default Account' => $this->formatValue($default_account),
+            'Default Currency' => $this->formatValue($default_currency),
+            'Default Income Category' => $this->formatValue($default_income_category),
+            'Default Expense Category' => $this->formatValue($default_expense_category),
             'Default Language' => setting('default.locale'),
             'Default Payment Method' => setting('default.payment_method'),
             'Invoice Reminders' => $this->getReminder('invoice'),
             'Bill Reminders' => $this->getReminder('bill'),
-            'Modules' => $dumper->renderVar($this->collectModules()),
+        ];
+    }
+
+    /**
+     * Collects the modules of the current company
+     *
+     * @return array
+     */
+    protected function collectModuleSection()
+    {
+        if (empty(company_id())) {
+            return [];
+        }
+
+        return [
+            'Modules' => $this->formatValue($this->collectModules()),
         ];
     }
 
@@ -176,21 +212,13 @@ class AkauntingCollector extends DataCollector implements DataCollectorInterface
      *
      * @return string
      */
-    public function getName()
+    public function getName(): string
     {
         return 'akaunting';
     }
 
-    public function getWidgets()
+    public function getWidgets(): array
     {
-        return [
-            "akaunting" => [
-                "title" => "Akaunting",
-                "icon" => "archive",
-                "widget" => "PhpDebugBar.Widgets.HtmlVariableListWidget",
-                "map" => "akaunting",
-                "default" => "{}",
-            ],
-        ];
+        return $this->makeWidget('Akaunting', 'archive', 'briefcase');
     }
 }

@@ -4,7 +4,9 @@ namespace Akaunting\DebugbarCollector\Tests;
 
 use Akaunting\DebugbarCollector\AkauntingCollector;
 use Akaunting\DebugbarCollector\Tests\Stubs\FakeAkaunting;
+use App\Models\Auth\User as AkauntingUser;
 use App\Models\Banking\Account;
+use App\Models\Common\Company;
 use App\Models\Module\Module;
 use App\Models\Setting\Category;
 use App\Models\Setting\Currency;
@@ -18,17 +20,17 @@ class AkauntingCollectorTest extends TestCase
 {
     public function test_it_collects_installation_info()
     {
-        FakeAkaunting::$info = [
-            'akaunting' => '3.1.0',
-            'companies' => 4,
-            'users' => 7,
+        FakeAkaunting::$versions = ['akaunting' => '3.1.0'];
+        FakeAkaunting::$records = [
+            Company::class => [['id' => 1], ['id' => 2]],
+            AkauntingUser::class => [['id' => 1], ['id' => 2], ['id' => 3]],
         ];
 
         $data = (new AkauntingCollector())->collect();
 
         $this->assertSame('3.1.0', $data['Akaunting Version']);
-        $this->assertSame(4, $data['Total Companies']);
-        $this->assertSame(7, $data['Total Users']);
+        $this->assertSame(2, $data['Total Companies']);
+        $this->assertSame(3, $data['Total Users']);
     }
 
     public function test_it_falls_back_when_installation_info_is_missing()
@@ -36,8 +38,8 @@ class AkauntingCollectorTest extends TestCase
         $data = (new AkauntingCollector())->collect();
 
         $this->assertSame('0.0.0', $data['Akaunting Version']);
-        $this->assertSame('0', $data['Total Companies']);
-        $this->assertSame('0', $data['Total Users']);
+        $this->assertSame(0, $data['Total Companies']);
+        $this->assertSame(0, $data['Total Users']);
     }
 
     public function test_it_collects_schedule_info()
@@ -122,7 +124,16 @@ class AkauntingCollectorTest extends TestCase
             'default.payment_method' => 'offline-payments.cash.1',
         ];
         FakeAkaunting::$records = [
-            Account::class => [['id' => 10, 'name' => 'Main Cash']],
+            Account::class => [[
+                'id' => 10,
+                'name' => 'Main Cash',
+                'currency_code' => 'EUR',
+                'number' => 'TR000111222333',
+                'bank_name' => 'Secret Bank',
+                'bank_phone' => '+90 555 000 00 00',
+                'bank_address' => 'Secret Street 1',
+                'opening_balance' => 1000,
+            ]],
             Currency::class => [['id' => 1, 'code' => 'EUR', 'name' => 'Euro']],
             Category::class => [
                 ['id' => 20, 'name' => 'Sales'],
@@ -135,10 +146,16 @@ class AkauntingCollectorTest extends TestCase
         $this->assertArrayNotHasKey('Error', $data);
         $this->assertSame(1, $data['Company ID']);
         $this->assertSame('d M Y (01 Jan 1970)', $data['Company Date Format']);
-        $this->assertStringContainsString('Main Cash', $data['Default Account']);
-        $this->assertStringContainsString('Euro', $data['Default Currency']);
-        $this->assertStringContainsString('Sales', $data['Default Income Category']);
-        $this->assertStringContainsString('Rent', $data['Default Expense Category']);
+        $this->assertFormattedContains('Main Cash', $data['Default Account']);
+        $this->assertFormattedContains('EUR', $data['Default Account']);
+        $this->assertFormattedNotContains('TR000111222333', $data['Default Account']);
+        $this->assertFormattedNotContains('Secret Bank', $data['Default Account']);
+        $this->assertFormattedNotContains('+90 555 000 00 00', $data['Default Account']);
+        $this->assertFormattedNotContains('Secret Street 1', $data['Default Account']);
+        $this->assertFormattedNotContains('1000', $data['Default Account']);
+        $this->assertFormattedContains('Euro', $data['Default Currency']);
+        $this->assertFormattedContains('Sales', $data['Default Income Category']);
+        $this->assertFormattedContains('Rent', $data['Default Expense Category']);
         $this->assertSame('tr-TR', $data['Default Language']);
         $this->assertSame('offline-payments.cash.1', $data['Default Payment Method']);
     }
@@ -194,7 +211,35 @@ class AkauntingCollectorTest extends TestCase
 
         $data = (new AkauntingCollector())->collect();
 
-        $this->assertSame(['Error' => 'Database is not ready'], $data);
+        $this->assertSame('Database is not ready', $data['General Error']);
+        $this->assertArrayNotHasKey('Akaunting Version', $data);
+        $this->assertSame('N/A', $data['User ID']);
+        $this->assertSame('N/A', $data['Company ID']);
+    }
+
+    public function test_a_failing_section_does_not_hide_the_others()
+    {
+        FakeAkaunting::$companyId = 1;
+        FakeAkaunting::$versions = ['akaunting' => '3.1.0'];
+        FakeAkaunting::$settings = ['default.account' => 10];
+        FakeAkaunting::$modelException = new RuntimeException('Table not found');
+
+        $data = (new AkauntingCollector())->collect();
+
+        $this->assertSame('Table not found', $data['General Error']);
+        $this->assertSame('Table not found', $data['Company Error']);
+        $this->assertSame('Table not found', $data['Modules Error']);
+        $this->assertSame('N/A', $data['User ID']);
+        $this->assertArrayNotHasKey('Error', $data);
+    }
+
+    public function test_it_collects_modules_only_with_a_company()
+    {
+        $this->assertArrayNotHasKey('Modules', (new AkauntingCollector())->collect());
+
+        FakeAkaunting::$companyId = 1;
+
+        $this->assertArrayHasKey('Modules', (new AkauntingCollector())->collect());
     }
 
     public function test_it_defines_its_widget()
@@ -202,7 +247,11 @@ class AkauntingCollectorTest extends TestCase
         $collector = new AkauntingCollector();
 
         $this->assertSame('akaunting', $collector->getName());
-        $this->assertSame('akaunting', $collector->getWidgets()['akaunting']['map']);
+        $widget = $collector->getWidgets()['akaunting'];
+
+        $this->assertSame('akaunting', $widget['map']);
+        $this->assertSame($this->isLegacyDebugbar() ? 'archive' : 'briefcase', $widget['icon']);
+        $this->assertStringStartsWith('PhpDebugBar.Widgets.', $widget['widget']);
     }
 
     protected function collectModules()

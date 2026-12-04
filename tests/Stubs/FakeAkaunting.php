@@ -22,16 +22,20 @@ class FakeAkaunting
     /** @var array App\Models\* records keyed by model class */
     public static $records = [];
 
-    public static $info = [];
-
     public static $versions = [];
 
     public static $phpExtensions = [];
 
     public static $requirements = [];
 
+    /** @var int how many times App\Utilities\Installer::checkServerRequirements() ran */
+    public static $requirementChecks = 0;
+
     /** @var Throwable|null thrown by App\Utilities\Info when set */
     public static $exception = null;
+
+    /** @var Throwable|null thrown by the App\Models\* stubs when set */
+    public static $modelException = null;
 
     public static function reset()
     {
@@ -40,11 +44,12 @@ class FakeAkaunting
         static::$settings = [];
         static::$moduleFiles = [];
         static::$records = [];
-        static::$info = [];
         static::$versions = [];
         static::$phpExtensions = [];
         static::$requirements = [];
+        static::$requirementChecks = 0;
         static::$exception = null;
+        static::$modelException = null;
     }
 
     public static function throwIfNeeded()

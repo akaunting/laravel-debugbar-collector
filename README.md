@@ -14,16 +14,20 @@ You can install the package via composer:
 composer require akaunting/laravel-debugbar-collector
 ```
 
+It works with Laravel 10 to 13 and with both Laravel Debugbar 3 (`barryvdh/laravel-debugbar`) and 4 (`fruitcake/laravel-debugbar`).
+
 ## What it shows
 
 The package adds two tabs to [Laravel Debugbar](https://github.com/barryvdh/laravel-debugbar):
 
 -   **Akaunting:** Akaunting version, company and user counts, schedule time and the last cron run, the logged in user (ID, roles, language, landing page), the current company's defaults (account, currency, categories, language, payment method), invoice and bill reminders, and installed modules with their latest versions.
--   **Server:** PHP, MySQL and Laravel versions, environment, debug mode, PHP limits and timezone, configured drivers (database, cache, queue, session, mail, filesystem), writable paths, server requirements and PHP extensions.
+-   **Server:** PHP and MySQL versions, PHP limits, OS, SAPI and timezone, configured drivers (database, cache, queue, session, mail, filesystem), writable paths, server requirements and PHP extensions. Laravel version, environment and debug mode are left to Debugbar's own Laravel tab.
 
 Nothing is sent anywhere: the data is only shown in the Debugbar of your own installation.
 
 > The last cron run is recorded each time `php artisan schedule:run` starts, so it shows `Never` until the scheduler runs once after the package is installed.
+>
+> The server requirements check starts a separate `php artisan` process, so its result is cached for 10 minutes. Run `php artisan cache:clear` to see a change right away.
 
 ## Changelog
 

@@ -8,6 +8,8 @@ class Installer
 {
     public static function checkServerRequirements()
     {
+        FakeAkaunting::$requirementChecks++;
+
         return FakeAkaunting::$requirements;
     }
 }
